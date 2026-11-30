@@ -8,6 +8,10 @@
 // (fit on older-listed protocols, test on newer ones). A control term fed
 // with random noise must fail both tests, or the harness is broken.
 //
+// Range coverage is reported honestly too: the walk-forward bands are refit
+// from the train fold's own residuals (honestRangeCoverage) — scoring test
+// residuals against bands fit on the full sample overstates coverage.
+//
 // All functions are pure and deterministic: no clock, no Math.random.
 // Bootstrap resampling uses a seeded PRNG (mulberry32) so two runs of the
 // program write byte-identical output.
@@ -98,6 +102,37 @@ export function walkForward<T>(
   const acts = test.map(actual);
   const logResiduals = test.map((p, i) => Math.log(acts[i]!) - Math.log(preds[i]!)).sort((a, b) => a - b);
   return { miss: typicalMiss(preds, acts), logResiduals, trainN: train.length, testN: test.length, cut };
+}
+
+/**
+ * Honest walk-forward range coverage (radar-6). The conformal bands are
+ * refit from the walk-forward TRAIN fold's own leave-one-out residuals,
+ * then the test residuals are scored against those bands. Scoring test
+ * residuals against bands fit on the full sample — which includes the test
+ * tokens — overstates coverage, so this is the number the dashboard
+ * reports, not the optimistic one.
+ */
+export function honestRangeCoverage<T>(
+  sample: T[],
+  dateKey: (x: T) => string | null,
+  fit: (train: T[]) => { predict: (x: T) => number },
+  actual: (x: T) => number,
+): { p25p75: number; p10p90: number; trainN: number; testN: number } {
+  const wf = walkForward(sample, dateKey, fit, actual);
+  const train = sample.filter((p) => dateKey(p) !== null && dateKey(p)! < wf.cut);
+  const loo = leaveOneOut(train, fit, actual);
+  const q25 = quantile(loo.logResiduals, 0.25);
+  const q75 = quantile(loo.logResiduals, 0.75);
+  const q10 = quantile(loo.logResiduals, 0.1);
+  const q90 = quantile(loo.logResiduals, 0.9);
+  const inBand = (res: number[], lo: number, hi: number): number =>
+    res.filter((r) => r >= lo && r <= hi).length / res.length;
+  return {
+    p25p75: inBand(wf.logResiduals, q25, q75),
+    p10p90: inBand(wf.logResiduals, q10, q90),
+    trainN: wf.trainN,
+    testN: wf.testN,
+  };
 }
 
 /** Seeded PRNG (mulberry32) — deterministic bootstrap resampling. */

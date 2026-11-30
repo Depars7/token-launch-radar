@@ -52,14 +52,23 @@ import {
   mulberry32,
   leaveOneOut,
   walkForward,
+  honestRangeCoverage,
   bootstrap,
   brierScore,
   tenFoldBrier,
 } from "./validate.ts";
 
 export const SNAPSHOT_FLOOR_USD = 50_000_000;
-export const FIT_MIN_CAT_N = 7;
-export const FIT_CAT_SHRINK_K = 5;
+// Radar-6: a category effect is fitted only where at least 10 trading
+// tokens support it, shrunk with k=10 (was min 7, shrink 5). The n=7–9
+// effects (Basis Trading, RWA, Yield) carry no held-out signal — dropping
+// them leaves LOO unchanged (x2.93) and improves walk-forward (x2.05 ->
+// x2.00), stable across the whole minN/k grid (minN 9–12, k 3–10 give the
+// same numbers). Only Lending (n=14) and Dexs (n=11) keep an effect now.
+// The walk-forward gain is inside the walk-forward bootstrap interval, so
+// this is a variance-reduction choice, not a claimed measured win.
+export const FIT_MIN_CAT_N = 10;
+export const FIT_CAT_SHRINK_K = 10;
 export const DROP_SHARE = 0.07;
 export const PLAN_PCT_OF_TVL = 0.0002;
 export const DEPOSIT_CAP_USD = 25_000;
@@ -754,6 +763,52 @@ function valueModelWithTerm(
   };
 }
 
+/**
+ * Age buckets on the launch value — radar-6. Buckets are estimated from
+ * DATED tokens only; a token with no listed_at gets no age effect and does
+ * not contaminate any bucket. The naive version (undated tokens lumped with
+ * newborns, because a missing age reads as 0) looked like it helped
+ * leave-one-out (x2.79 vs x2.93) — that gain vanishes (x2.95) once undated
+ * tokens are handled properly, so the term is not kept. The apparent signal
+ * was a data-handling artifact, not age.
+ */
+function valueModelAgeBuckets(train: Protocol[], asOf: string): ValueModel {
+  const base = fitValueModel(train);
+  const bucket = (p: Protocol): string | null => {
+    const a = ageYears(p, asOf);
+    if (a === null) return null;
+    if (a < 0.5) return "a<0.5";
+    if (a < 1) return "a0.5-1";
+    if (a < 2) return "a1-2";
+    if (a < 3) return "a2-3";
+    if (a < 5) return "a3-5";
+    return "a5+";
+  };
+  const byBucket = new Map<string, number[]>();
+  for (const p of train) {
+    const b = bucket(p);
+    if (b === null) continue;
+    const r = Math.log(p.mcap_usd!) - Math.log(base.predict(p));
+    const list = byBucket.get(b) ?? [];
+    list.push(r);
+    byBucket.set(b, list);
+  }
+  const eff = new Map<string, number>();
+  for (const [b, rs] of byBucket) {
+    if (rs.length < 5) continue;
+    eff.set(b, (rs.length / (rs.length + 5)) * median(rs));
+  }
+  return {
+    curve: base.curve,
+    catEffects: base.catEffects,
+    chainsCoef: base.chainsCoef,
+    predict: (p) => {
+      const b = bucket(p);
+      return base.predict(p) * Math.exp(b === null ? 0 : (eff.get(b) ?? 0));
+    },
+  };
+}
+
 function valueModelNoise(train: Protocol[]): ValueModel {
   // Control: the category effect is computed from random noise instead of
   // the residuals. If the harness is honest this must NOT improve the miss.
@@ -830,7 +885,7 @@ export function validateModel(snapshot: Snapshot, fitted: Fitted): Validation {
     "+ chain count (log chains)",
     fitValueModel,
     true,
-    "kept — improves both tests (LOO 3.16 → 2.93, WF 2.11 → 2.05)",
+    "kept — improves both tests over the curve+category row above",
   );
   void cat;
   addValue(
@@ -844,6 +899,12 @@ export function validateModel(snapshot: Snapshot, fitted: Fitted): Validation {
     (tr) => valueModelWithTerm(tr, "age", asOf),
     false,
     "tested, not kept — fails the both-tests rule",
+  );
+  addValue(
+    "+ protocol age buckets (value, dated-only)",
+    (tr) => valueModelAgeBuckets(tr, asOf),
+    false,
+    "tested, not kept — the naive gain was undated tokens lumped with newborns; dated-only it fails both tests",
   );
   const noise = leaveOneOut(fit, valueModelNoise, actual);
   valueAblation.push({
@@ -873,17 +934,20 @@ export function validateModel(snapshot: Snapshot, fitted: Fitted): Validation {
 
   // --- range coverage (kept model: size + category + chains) --------------
   const catLoo = leaveOneOut(fit, fitValueModel, actual);
-  const catWf = walkForward(fit, dateKey, fitValueModel, actual);
   const inBand = (res: number[], lo: number, hi: number): number =>
     res.filter((r) => r >= lo && r <= hi).length / res.length;
   const rangeLooCoverage = {
     p25p75: inBand(catLoo.logResiduals, fitted.q25, fitted.q75),
     p10p90: inBand(catLoo.logResiduals, fitted.q10, fitted.q90),
   };
-  const rangeWfCoverage = {
-    p25p75: inBand(catWf.logResiduals, fitted.q25, fitted.q75),
-    p10p90: inBand(catWf.logResiduals, fitted.q10, fitted.q90),
-  };
+  // Walk-forward coverage, HONEST (radar-6): the bands are refit from the
+  // walk-forward TRAIN fold's own leave-one-out residuals. Scoring the test
+  // residuals against the production bands (fitted.q*, fit on the full
+  // sample including the test tokens) overstates coverage — 0.74 instead of
+  // the honest 0.63. The gap is real: newer listings are more dispersed
+  // than the training sample, so the stated P10–P90 band under-covers the
+  // future. The bands are not widened to hide that.
+  const rangeWfCoverage = honestRangeCoverage(fit, dateKey, fitValueModel, actual);
   // Second walk-forward cut (2024-01-01) as a robustness check on the kept model.
   const dated = fit.filter((p) => p.listed_at !== null).sort((a, b) => (a.listed_at! < b.listed_at! ? -1 : 1));
   const train2 = dated.filter((p) => p.listed_at! < "2024-01-01");

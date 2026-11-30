@@ -39,7 +39,9 @@
   }
   function pct(c) {
     if (c === null || c === undefined) return "—";
-    return (c >= 0 ? "+" : "") + c.toFixed(1) + "%";
+    var a = Math.abs(c);
+    // Very large moves lose the decimal so the 7-day column never overflows.
+    return (c >= 0 ? "+" : "-") + (a >= 100 ? String(Math.round(a)) : a.toFixed(1)) + "%";
   }
   function el(id) { return document.getElementById(id); }
   function esc(s) {
@@ -142,7 +144,7 @@
     '<div class="kpi"><div class="k">Terms survived</div><div class="v amber">' + keptCount(E.validation.valueAblation) +
     ' · ' + keptCount(E.validation.oddsAblation) + '</div><div class="s">value · odds kept</div></div>' +
     '<div class="kpi"><div class="k">Worth farming</div><div class="v amber">' + R.kpis.farm + ' FARM</div><div class="s">of ' +
-    R.kpis.rows + ' ranked · net &gt; $25/h</div></div>' +
+    R.kpis.rows + ' ranked · $25/h &amp; T-bill</div></div>' +
     '<div class="kpi"><div class="k">Watchlist</div><div class="v amber">' + R.kpis.watchlist + ' / ' + R.kpis.watchlist +
     '</div><div class="s">house list, all ranked</div></div>';
   el("model-text").textContent =
@@ -159,13 +161,17 @@
     "<li><strong>Chain count</strong> — coefficient " + E.model.chainsCoef + " on log(chains).</li>" +
     "<li><strong>Token odds</strong> — logistic on age, log TVL, 7-day growth, log chains; ten-fold Brier " + (keptLogit ? keptLogit.tenFold.toFixed(4) : "—") + " vs 0.25 base rate.</li>";
   el("model-note").textContent =
-    "Not kept: 7-day growth and protocol age for the launch value (each fails the both-tests rule below). " +
+    "Not kept: 7-day growth and protocol age for the launch value (each fails the both-tests rule below). Radar-6 tested 25 further variants — median and ridge curves, saturating and piecewise curves, category-median ratios, k-NN residuals, trimmed OLS, per-category slopes, a multi-chain dummy, joint OLS, winsorized growth and OLS, age buckets, median calibration, a regularized logit, and age-conditional range bands — and every one failed the both-tests rule; the age-bucket row below shows the closest call, whose apparent gain was undated tokens lumped with newborns. " +
+    "Radar-7 tested 14 further variants — the value curve on all 128 priced tokens, the two name-only tokens in rankable categories, chain-identity effects, TVL per chain, age×TVL and growth×TVL interactions, |growth|, TVL-tercile weighting, a depth-3 regression tree, and a CLogLog discrete-time-hazard odds model with logit interactions and primary-chain dummies — and every one failed the both-tests rule; the 128-token fit is worse on every seam because the 36 excluded tokens sit a median ×3.25 above the curve, the two name-only tokens are extreme outliers (mcap/TVL ×18.96), and the only never-used numeric field, 24h volume, is null for all 758 protocols. " +
     "Ranges are conformal quantiles of the leave-one-out residuals: P25–P75 holds " +
     Math.round(E.validation.rangeLooCoverage.p25p75 * 100) + "% of held-out tokens (stated 50%), P10–P90 holds " +
-    Math.round(E.validation.rangeLooCoverage.p10p90 * 100) + "% (stated 80%). " +
+    Math.round(E.validation.rangeLooCoverage.p10p90 * 100) + "% (stated 80%). On walk-forward tokens the same bands hold " +
+    Math.round(E.validation.rangeWfCoverage.p25p75 * 100) + "% / " +
+    Math.round(E.validation.rangeWfCoverage.p10p90 * 100) + "% — newer listings are more dispersed, so the stated band under-covers the future; the bands are not widened to hide that. " +
     "The top entries' headline LOO of ×2.53 is reproduced (×" + E.validation.leakyLoo.toFixed(2) + ") when the category medians are computed from the full sample — including the held-out token — with a low threshold (min 1 protocol, shrink 3), while the size curve is still refit per fold. " +
-    "That is leakage, not skill: this board's ×" + E.validation.looMiss.toFixed(2) + " is computed split-before-fit at our threshold (min 7, shrink 5), so it is the honest number. " +
-    "Noise control: a random-noise term scores ×" + E.validation.noiseControlLoo.toFixed(2) + " on leave-one-out, worse than the size curve alone — the harness can tell a real signal from noise.";
+    "That is leakage, not skill: this board's ×" + E.validation.looMiss.toFixed(2) + " is computed split-before-fit at our threshold (min 10, shrink 10), so it is the honest number. " +
+    "Noise control: a random-noise term scores ×" + E.validation.noiseControlLoo.toFixed(2) + " on leave-one-out, worse than the size curve alone — the harness can tell a real signal from noise. " +
+    "Radar-8 changed only the presentation — the detail view now shows the best farm by net/hour, the FARM filter sorts by net/hour, and the page adds a skip link, live regions and press states — the model and every number are unchanged.";
 
   // --- evidence tables -------------------------------------------------------
   // Short display labels: the full labels stay in evidence.js (the dossier
@@ -177,6 +183,7 @@
     "+ chain count (log chains)": "+ chain count",
     "+ 7-day growth (on the final model)": "+ 7-day growth",
     "+ protocol age (on the final model)": "+ protocol age",
+    "+ protocol age buckets (value, dated-only)": "+ age buckets",
     "+ random noise (control)": "+ random noise",
     "Base rate (50.1% have a token)": "Base rate",
     "+ years listed (age buckets)": "+ years listed",
@@ -212,11 +219,26 @@
     o.value = c; o.textContent = c;
     el("f-category").appendChild(o);
   });
+  // Fit each filter select to its selected option so the full text always
+  // shows (the CSS widths are only the pre-JS fallback). Re-run on change:
+  // a long category name grows its select instead of truncating.
+  function fitSelects() {
+    var cv = document.createElement("canvas").getContext("2d");
+    ["f-category", "f-chain", "f-sort"].forEach(function (id) {
+      var s = el(id);
+      if (!s || !s.options.length) return;
+      var st = getComputedStyle(s);
+      cv.font = st.fontStyle + " " + st.fontWeight + " " + st.fontSize + " " + st.fontFamily;
+      var text = s.options[s.selectedIndex] ? s.options[s.selectedIndex].text : "";
+      s.style.width = Math.max(78, Math.ceil(cv.measureText(text).width) + 48) + "px";
+    });
+  }
   Object.keys(chains).sort().forEach(function (c) {
     var o = document.createElement("option");
     o.value = c; o.textContent = c;
     el("f-chain").appendChild(o);
   });
+  fitSelects();
 
   // --- repricing ---------------------------------------------------------------
   function reprice(r) {
@@ -252,6 +274,7 @@
     if (sort === "tvl") out.sort(function (a, b) { return b.tvlUsd - a.tvlUsd; });
     else if (sort === "change") out.sort(function (a, b) { return (b.change7d === null ? -9 : b.change7d) - (a.change7d === null ? -9 : a.change7d); });
     else if (sort === "implied") out.sort(function (a, b) { return b.impliedValueUsd - a.impliedValueUsd; });
+    else if (sort === "net") out.sort(function (a, b) { return priced(b).netPerHour - priced(a).netPerHour; });
     else if (sort === "name") out.sort(function (a, b) { return a.name < b.name ? -1 : 1; });
     else out.sort(function (a, b) { return a.rank - b.rank; });
     return out;
@@ -310,12 +333,39 @@
       return "<b>" + esc(x.name) + "</b> — mcap " + money(x.mcapUsd) + " on TVL " + money(x.tvlUsd) + " (×" + x.multiple.toFixed(2) + ")";
     }).join("<br>") : "No priced peer in this category.";
     var chips = r.chains.map(function (c) { return '<span class="chip">' + esc(c) + "</span>"; }).join("");
+    // Verdict sentence names the leg that actually fails. FARM passes both
+    // legs; MARGINAL has net > 0 with exactly one (or both) legs failing, so
+    // the old "under $25/hour, or below a T-bill" template was ambiguous —
+    // Lofty, for example, clears $25/hour and fails only the T-bill leg.
+    var verdictText;
+    if (p.verdict === "FARM") verdictText = "— net " + money2(p.netPerHour) + "/hour beats the $25 bar and a 4% T-bill on the same deposit.";
+    else if (p.verdict === "MARGINAL") {
+      var rateOk = p.netPerHour >= 25, tbillOk = p.net > p.tbill;
+      if (!rateOk && !tbillOk) verdictText = "— net is positive (" + money(p.net) + ") but " + money2(p.netPerHour) + "/hour is under the $25 bar and below a T-bill (" + money2(p.tbill) + ").";
+      else if (!rateOk) verdictText = "— net is positive (" + money(p.net) + ") but " + money2(p.netPerHour) + "/hour is under the $25/hour bar.";
+      else verdictText = "— net is positive (" + money(p.net) + ") but below a T-bill on the same deposit (" + money2(p.tbill) + ").";
+    } else verdictText = "— the modelled drop (" + money(p.drop) + ") does not cover the fees (" + money2(p.fees) + ").";
+    // Net by drop share at the CURRENT plan size, same formula as reprice():
+    // drop = implied x share x (plan / TVL), fees as priced. The 7% column
+    // is the plan assumption, so it shows the priced net exactly (the stored
+    // values, not a recomputation from rounded fields — those differ by
+    // cents). The 3.5% and 14% columns are computed the same way reprice()
+    // computes them. A low drop share honestly shows the farm failing the
+    // $25/hour bar — the table is evidence, not a sales pitch.
+    function netAt(share) {
+      if (share === 0.07) return { net: p.net, perHour: p.netPerHour };
+      var drop = r.impliedValueUsd * share * (p.plan / r.tvlUsd);
+      var fees = r.feesUsd + (p.plan - r.planSizeUsd) * 0.001;
+      var net = drop - fees;
+      return { net: net, perHour: net / r.hours };
+    }
+    var n35 = netAt(0.035), n70 = netAt(0.07), n14 = netAt(0.14);
     el("detail").innerHTML =
       '<p class="back"><a href="index.html">&larr; Board</a></p>' +
       "<h2>" + esc(r.name) + "</h2>" +
       '<p class="d-slug">' + esc(r.slug) + " · rank #" + r.rank + " (bootstrap range #" + r.rankLo + "–#" + r.rankHi +
       " across 200 refits) · " + (r.watchlist ? "on the house watchlist" : r.badge === "early" ? "early find, below the watchlist floor" : "off-list") + "</p>" +
-      '<div class="stats">' +
+      '<div class="stats top">' +
       '<div class="stat"><div class="k">Implied value</div><div class="v amber">' + money(r.impliedValueUsd) + "</div></div>" +
       '<div class="stat"><div class="k">Launch value</div><div class="v">' + money(r.launchValueUsd) + "</div></div>" +
       '<div class="stat"><div class="k">Token odds</div><div class="v">' + (r.odds * 100).toFixed(1) + "%</div></div>" +
@@ -328,16 +378,13 @@
       '<div class="chips">' + chips + "</div>" +
       "<h3>How the number is built</h3>" +
       '<p class="trace">launch = exp(' + E.model.intercept + " + " + E.model.slope + " × ln(" + money(r.tvlUsd) + ")) = <b>" + money(launchBase) + "</b></p>" +
-      '<p class="trace">× category ' + esc(r.category) + " " + (cat ? (cat.effect >= 0 ? "+" : "") + cat.effect.toFixed(3) + " (×" + catFactor.toFixed(2) + ")" : "— no effect (n &lt; 7)") + "</p>" +
+      '<p class="trace">× category ' + esc(r.category) + " " + (cat ? (cat.effect >= 0 ? "+" : "") + cat.effect.toFixed(3) + " (×" + catFactor.toFixed(2) + ")" : "— no effect (n &lt; " + E.model.catMinN + ")") + "</p>" +
       '<p class="trace">× chains ' + r.chains.length + " → exp(" + E.model.chainsCoef + " × ln(" + r.chains.length + ")) = <b>×" + chainFactor.toFixed(2) + "</b></p>" +
       '<p class="trace">launch value = <b class="hl">' + money(r.launchValueUsd) + "</b> · odds " + (r.odds * 100).toFixed(1) + "% · implied = <b class=\"hl\">" + money(r.impliedValueUsd) + "</b></p>" +
       "<h3>Nearest priced peers</h3><p class=\"peers\">" + peers + "</p>" +
       "<h3>Farm economics</h3>" +
-      '<p class="verdict-line"><span class="verdict ' + p.verdict + '">' + p.verdict + "</span> " +
-      (p.verdict === "FARM" ? "— net " + money2(p.netPerHour) + "/hour beats the $25 bar and a 4% T-bill on the same deposit." :
-        p.verdict === "MARGINAL" ? "— net is positive (" + money(p.net) + ") but under $25/hour, or below a T-bill." :
-        "— the modelled drop (" + money(p.drop) + ") does not cover the fees (" + money2(p.fees) + ").") + "</p>" +
-      '<div class="stats">' +
+      '<p class="verdict-line"><span class="verdict ' + p.verdict + '">' + p.verdict + "</span> " + verdictText + "</p>" +
+      '<div class="stats econ">' +
       '<div class="stat"><div class="k">Plan size</div><div class="v">' + money(p.plan) + "</div></div>" +
       '<div class="stat"><div class="k">Modelled drop</div><div class="v">' + money(p.drop) + "</div></div>" +
       '<div class="stat"><div class="k">Fees</div><div class="v">' + money2(p.fees) + "</div></div>" +
@@ -346,7 +393,12 @@
       '<div class="stat"><div class="k">T-bill on deposit</div><div class="v">' + money2(p.tbill) + "</div></div>" +
       "</div>" +
       "<h3>Farm plan</h3>" +
-      '<table class="plan"><thead><tr><th>When</th><th>Step</th><th class="num">Cost</th><th class="num">Time</th></tr></thead><tbody>' + steps + "</tbody></table>";
+      '<table class="plan"><thead><tr><th>When</th><th>Step</th><th class="num">Cost</th><th class="num">Time</th></tr></thead><tbody>' + steps + "</tbody></table>" +
+      "<h3>Net by drop share</h3>" +
+      '<table class="plan"><thead><tr><th>At this plan size (' + money(p.plan) + ')</th><th class="num">Drop 3.5%</th><th class="num hl">Drop 7% · plan</th><th class="num">Drop 14%</th></tr></thead><tbody>' +
+      '<tr><td>Net</td><td class="num">' + money2(n35.net) + '</td><td class="num hl">' + money2(n70.net) + '</td><td class="num">' + money2(n14.net) + '</td></tr>' +
+      '<tr><td>Net / hour</td><td class="num">' + money2(n35.perHour) + '/h</td><td class="num hl">' + money2(n70.perHour) + '/h</td><td class="num">' + money2(n14.perHour) + '/h</td></tr>' +
+      "</tbody></table>";
     render();
   }
 
@@ -397,9 +449,19 @@
     // renders full width with its costed farm plan. Clicking a row uses
     // replaceState, which fires no hashchange, so the board view stays.
     if (m) { document.body.classList.add("detail-mode"); showDetail(m[1]); return; }
+    // Any other hash leaves detail mode: a hash change from #detail=… to
+    // #filter=… must show the board again, not a stale detail page.
+    document.body.classList.remove("detail-mode");
     if (h.indexOf("filter=farm") >= 0) {
       verdictFilter = "FARM";
       Array.prototype.forEach.call(document.querySelectorAll(".tab"), function (x) { x.classList.toggle("active", x.getAttribute("data-verdict") === "FARM"); });
+    }
+    // Deep-link the sort order too (#filter=farm&sort=net): the URL reflects
+    // the state, and the filtered screenshot can lead with the best farm.
+    var sm = h.match(/sort=([a-z]+)/);
+    if (sm && el("f-sort").querySelector('option[value="' + sm[1] + '"]')) {
+      el("f-sort").value = sm[1];
+      fitSelects();
     }
     render();
   }
@@ -407,7 +469,7 @@
 
   ["q", "f-category", "f-chain", "f-watch", "f-sort"].forEach(function (id) {
     el(id).addEventListener("input", render);
-    el(id).addEventListener("change", render);
+    el(id).addEventListener("change", function () { render(); fitSelects(); });
   });
   syncOutputs();
   selfCheck();

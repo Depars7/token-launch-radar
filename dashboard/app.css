@@ -13,7 +13,9 @@
   --red: #ff7a6b;
   --mono: "DejaVu Sans Mono", ui-monospace, monospace;
   --sans: "DejaVu Sans", system-ui, sans-serif;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
+html { color-scheme: dark; }
 * { box-sizing: border-box; }
 body {
   margin: 0;
@@ -43,6 +45,16 @@ body {
   letter-spacing: 0.18em;
 }
 h1 { margin: 0; font-size: 20px; letter-spacing: 0.01em; }
+h1, h2 { text-wrap: balance; }
+
+/* Skip link: hidden until keyboard focus (Vercel web guidelines). */
+.skip-link {
+  position: absolute; left: -9999px; top: 0; z-index: 10;
+  background: var(--amber); color: #1a1206;
+  padding: 8px 14px; border-radius: 0 0 8px 0;
+  font-weight: 700; font-size: 13px; text-decoration: none;
+}
+.skip-link:focus { left: 0; }
 
 /* Formula line under the KPI tiles */
 .formula {
@@ -117,8 +129,8 @@ h1 { margin: 0; font-size: 20px; letter-spacing: 0.01em; }
 .controls label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 .controls .check { display: flex; align-items: center; gap: 6px; }
 .controls input[type="search"] { width: 130px; }
-.controls select { max-width: 110px; }
-#f-sort { max-width: 140px; }
+.controls select { width: 84px; }
+#f-sort { width: 78px; }
 .controls input[type="search"], .controls select {
   background: var(--bg); color: var(--ink);
   border: 1px solid var(--line); border-radius: 6px;
@@ -129,7 +141,12 @@ h1 { margin: 0; font-size: 20px; letter-spacing: 0.01em; }
 .tab {
   background: var(--bg); color: var(--muted);
   border: 1px solid var(--line); border-radius: 99px;
-  padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer;
+  padding: 6px 10px; font: inherit; font-size: 13px; cursor: pointer;
+  transition: transform 160ms var(--ease-out), background-color 160ms var(--ease-out), border-color 160ms var(--ease-out), color 160ms var(--ease-out);
+}
+.tab:active, .btn:active { transform: scale(0.97); }
+@media (hover: hover) and (pointer: fine) {
+  .tab:hover { border-color: var(--amber); color: var(--ink); }
 }
 .tab.active { background: var(--amber); color: #1a1206; border-color: var(--amber); font-weight: 700; }
 .tab:focus-visible, .btn:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
@@ -147,23 +164,24 @@ h1 { margin: 0; font-size: 20px; letter-spacing: 0.01em; }
   background: var(--bg); color: var(--ink);
   border: 1px solid var(--line); border-radius: 6px;
   padding: 6px 10px; font: inherit; font-size: 13px; cursor: pointer; text-decoration: none;
+  transition: transform 160ms var(--ease-out), border-color 160ms var(--ease-out);
 }
 .btn:hover { border-color: var(--amber); }
 
 table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 #board th:nth-child(1), #board td:nth-child(1) { width: 36px; }
 #board th:nth-child(3), #board td:nth-child(3) { width: 78px; }
-#board th:nth-child(4), #board td:nth-child(4) { width: 52px; }
+#board th:nth-child(4), #board td:nth-child(4) { width: 58px; }
 #board th:nth-child(5), #board td:nth-child(5) { width: 58px; }
 #board th:nth-child(6), #board td:nth-child(6) { width: 92px; }
-#board th:nth-child(7), #board td:nth-child(7) { width: 96px; }
-#board th:nth-child(8), #board td:nth-child(8) { width: 168px; }
+#board th:nth-child(7), #board td:nth-child(7) { width: 102px; }
+#board th:nth-child(8), #board td:nth-child(8) { width: 156px; }
 #board th:nth-child(9), #board td:nth-child(9) { width: 76px; }
 #board th:nth-child(10), #board td:nth-child(10) { width: 84px; }
 th, td { padding: 2px 8px; text-align: left; border-bottom: 1px solid var(--line); overflow-wrap: break-word; }
 #board td { line-height: 1.15; }
 th { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
-td.num, th.num { text-align: right; font-family: var(--mono); font-size: 13px; white-space: nowrap; }
+td.num, th.num { text-align: right; font-family: var(--mono); font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 tbody tr { cursor: pointer; }
 tbody tr:hover { background: rgba(255, 180, 84, 0.05); }
 tbody tr.selected { background: rgba(255, 180, 84, 0.1); }
@@ -201,7 +219,7 @@ tbody tr.selected { background: rgba(255, 180, 84, 0.1); }
 .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
 .stat { background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; }
 .stat .k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
-.stat .v { font-family: var(--mono); font-size: 14px; margin-top: 1px; }
+.stat .v { font-family: var(--mono); font-size: 14px; margin-top: 1px; font-variant-numeric: tabular-nums; }
 .stat .v.amber { color: var(--amber); }
 .stat .v small { font-size: 11px; color: var(--muted); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
@@ -216,6 +234,7 @@ ol.steps li { color: var(--ink); }
 ol.steps .meta { color: var(--muted); font-family: var(--mono); font-size: 12px; }
 table.plan { margin-top: 4px; }
 table.plan th, table.plan td { padding: 4px 8px; font-size: 12px; }
+table.plan td.hl, table.plan th.hl { color: var(--amber); }
 .peers { font-size: 13px; color: var(--muted); margin: 0; }
 .peers b { color: var(--ink); font-weight: 400; }
 .verdict-line { font-size: 14px; margin: 0 0 4px; }
@@ -253,6 +272,28 @@ body.detail-mode .model-band,
 body.detail-mode .foot { display: none; }
 body.detail-mode .layout { padding-top: 14px; }
 body.detail-mode .detail-card .stats { grid-template-columns: repeat(4, 1fr); }
+
+/* Fix round: the detail page must fit in 1440x1024 so the farm plan is
+   never cut at the fold (baseline scrollHeight was 1202). Compaction is
+   detail-mode only; the board view is untouched. Measured savings:
+   econ stats 6-across ~59px, top stats 8-across ~59px, hidden kicker
+   ~21px, tighter margins/padding ~50px, smaller trace/peers leading ~9px. */
+body.detail-mode .kicker { display: none; }
+body.detail-mode .masthead-inner { padding-top: 4px; padding-bottom: 4px; }
+body.detail-mode .layout { padding-top: 8px; }
+body.detail-mode .detail-card { padding: 10px 16px; }
+body.detail-mode .detail-card .back { margin-bottom: 6px; }
+body.detail-mode .detail-card .d-slug { margin-bottom: 8px; }
+body.detail-mode .detail-card h3 { margin: 8px 0 4px; }
+body.detail-mode .detail-card .stats { margin-bottom: 10px; }
+body.detail-mode .stat { padding: 5px 9px; }
+body.detail-mode .detail-card .stats.top { grid-template-columns: repeat(8, 1fr); }
+body.detail-mode .detail-card .stats.top .v { font-size: 12px; }
+body.detail-mode .detail-card .stats.econ { grid-template-columns: repeat(6, 1fr); }
+body.detail-mode .chips { margin-bottom: 10px; }
+body.detail-mode .detail-card .trace { line-height: 1.35; }
+body.detail-mode .detail-card .peers { line-height: 1.35; }
+body.detail-mode table.plan th, body.detail-mode table.plan td { padding: 2px 8px; }
 
 @media (max-width: 900px) {
   .layout { grid-template-columns: 1fr; }

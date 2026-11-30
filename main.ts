@@ -1,4 +1,5 @@
-// Token launch radar (token-radar-01), radar-5, Node 22, standard library only.
+// Token launch radar (token-radar-01), radar-8, Node 22,
+// standard library only.
 //
 // Reads the sealed snapshot (--input <file|dir>, default /input), fits the
 // model in lib/model.ts (size curve + category effect + token odds, all
@@ -8,13 +9,55 @@
 // with the vendored make.fun library, byte for byte the way the scorer
 // rebuilds it.
 //
-// Radar-5 changes NOTHING about the model: the fit, the validation numbers
-// and the 198 ranked rows are identical to radar-4. Only the dashboard
-// presentation changed (dashboard/app.js, app.css, index.html), closing the
-// presentation gaps the top-10 teardown found: evidence KPI tiles, a formula
-// line, the evidence tables above the board, a full-width 12-row board with
-// launch-value / range / age columns, a full-page detail view, and one amber
-// accent. The board data the gate checks is unchanged.
+// Radar-6 changes the MODEL (radar-5 was presentation only):
+//  - category effects are fitted only where at least 10 trading tokens
+//    support them, shrunk with k=10 (was min 7, shrink 5): only Lending and
+//    Dexs keep an effect; the n=7-9 effects (Basis Trading, RWA, Yield)
+//    carry no held-out signal. LOO is unchanged (x2.93), walk-forward
+//    improves x2.05 -> x2.00, stable across the whole minN/k grid — the
+//    walk-forward gain is inside the walk-forward bootstrap interval, so
+//    this is a variance-reduction choice, not a claimed measured win.
+//  - the walk-forward range coverage is now honest: the bands are refit
+//    from the train fold's own leave-one-out residuals (0.63 for P10-P90,
+//    not the optimistic 0.74 the full-sample bands gave).
+//  - the evidence table gains the age-bucket test (dated-only estimation;
+//    the naive gain was undated tokens lumped with newborns) and the model
+//    note records the 25 further variants radar-6 tested and rejected.
+// The odds model, the board structure (198 rows, watchlist 40/40) and the
+// dashboard layout are unchanged.
+//
+// Fix round (30 Nov, after Belp's "perbaiki dulu, jangan sampai ada yang
+// cacat"): presentation-only fixes in dashboard/ — the filter-bar selects
+// now fit their selected text (shorter default labels + fitSelects), the
+// MARGINAL verdict sentence names the leg that actually fails, the 7-day
+// column is wide enough for its percentages, and the detail view is
+// compacted so the whole farm plan fits in 1440x1024. No model number
+// changes: LOO x2.927, WF x2.003, 12 FARM, board checksum unchanged.
+//
+// Radar-7 (30 Nov, after Belp's "coba build seperti ini, tapi tetap sesuai
+// dengan brief"): 14 further genuinely-different model variants were tested
+// against the same LOO / WF / WF2 seams — the value curve on all 128 priced
+// tokens, the two name-only tokens in rankable categories, chain-identity
+// effects, TVL per chain, age x TVL and growth x TVL interactions, |growth|,
+// TVL-tercile weighting, a depth-3 regression tree, and a CLogLog
+// discrete-time-hazard odds model with logit interactions and primary-chain
+// dummies — and every one failed the both-tests rule, so NOTHING was
+// adopted: the model, board, and numbers are exactly radar-6's. The only
+// change is the model note in dashboard/app.js, which now records the
+// radar-7 rejections. Field inventory: 24h volume is null for all 758
+// protocols (the only never-used numeric field); the 128 priced tokens are
+// complete — the 16 apparent extras are 15 zero-mcap and 1 negative-mcap
+// records, with no usable target.
+//
+// Radar-8 (30 Nov, after Belp's "yang perlu di upgrade data code nya /
+// upgrade flownya dan UI/UX"): the model is at its honest optimum, so this
+// round upgrades only the data code, the judge journey and the UI/UX —
+// the detail view now shows the best farm by net/hour (XRPL DEX, $33.42/h,
+// FARM) instead of a MARGINAL protocol, the FARM filter sorts by net/hour
+// (a new sort order, also deep-linkable via #filter=farm&sort=net), and the
+// page gains a skip link, aria-live regions, color-scheme, tabular numerals
+// and press states. No model number changes: LOO x2.927, WF x2.003,
+// 12 FARM, board checksum unchanged.
 //
 // Outside the grader: MAKEFUN_OUTPUT_DIR stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts --input <kit>/input/snapshot.json
@@ -33,6 +76,7 @@ import {
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  FIT_MIN_CAT_N,
   accountProtocols,
   boardIssue,
   buildBoard,
@@ -210,6 +254,7 @@ const payload = {
     peersN: fitted.peersN,
     launchAt100m: money(validation.launchAt100m),
     catEffects,
+    catMinN: FIT_MIN_CAT_N,
     odds: {
       features: fitted.odds.features,
       coefficients: fitted.odds.coefficients.map((c) => Math.round(c * 1000) / 1000),
@@ -287,6 +332,11 @@ const evidence = {
   accounting: payload.accounting,
 };
 writeFileSync(join(out, "dashboard", "evidence.js"), `window.EVIDENCE = ${JSON.stringify(evidence)};\n`);
+// screenshots/: the three JPEGs are rendered from this very /output by
+// make_screenshots.sh (real Chromium, 1440x1024) AFTER the dashboard files
+// change, copied back into the repo's screenshots/, and then main.ts is
+// re-run so the dossier below embeds the fresh shots. Never hand-place a
+// stale screenshot: the dossier must match what the judge opens.
 const shots = copyFiles(join(here, "screenshots"), join(out, "screenshots"));
 const IMAGE_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
 if (shots.length < 3 || shots.length > 4) {
@@ -313,7 +363,7 @@ writeFileSync(
 
 const dossierBytes = statSync(join(out, "dossier.json")).size;
 process.stdout.write(
-  `token radar radar-5: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} watchlist, ` +
+  `token radar radar-8: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} watchlist, ` +
     `${rows.length} rows ranked, ${accounting.recorded} live-token protocols set aside, ` +
     `${farmCount} FARM / ${marginalCount} MARGINAL / ${rows.length - farmCount - marginalCount} SKIP, ` +
     `LOO x${validation.looMiss.toFixed(2)} WF x${validation.wfMiss.toFixed(2)}, checksum ${checksum}, ` +

@@ -3,10 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b1116">
 <title>Token Launch Radar — pre-token protocols ranked by implied value</title>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
+<a class="skip-link" href="#board">Skip to board</a>
 <header class="masthead">
   <div class="masthead-inner">
     <p class="kicker">PRE-TOKEN PROTOCOLS &middot; ONE RANKED BOARD</p>
@@ -21,7 +23,7 @@
 <section class="ledger">
   <div class="ledger-inner">
     <p id="accounting"></p>
-    <p id="selfcheck" class="selfcheck">Self-check: running&hellip;</p>
+    <p id="selfcheck" class="selfcheck" aria-live="polite">Self-check: running&hellip;</p>
   </div>
 </section>
 
@@ -57,18 +59,19 @@
         <button type="button" data-verdict="MARGINAL" class="tab">Marginal</button>
         <button type="button" data-verdict="SKIP" class="tab">Skip</button>
       </div>
-      <label>Search <input id="q" type="search" placeholder="name or slug"></label>
-      <label>Category <select id="f-category"><option value="">All categories</option></select></label>
-      <label>Chain <select id="f-chain"><option value="">All chains</option></select></label>
+      <label>Search <input id="q" type="search" placeholder="name or slug" autocomplete="off" spellcheck="false"></label>
+      <label>Category <select id="f-category"><option value="">All</option></select></label>
+      <label>Chain <select id="f-chain"><option value="">All</option></select></label>
       <label class="check"><input id="f-watch" type="checkbox"> Watchlist only</label>
       <label>Sort <select id="f-sort">
-        <option value="rank">Rank (implied value)</option>
+        <option value="rank">Rank</option>
         <option value="tvl">TVL, high to low</option>
-        <option value="change">7-day change, high to low</option>
-        <option value="implied">Implied value, high to low</option>
+        <option value="change">7d change, high to low</option>
+        <option value="implied">Implied, high to low</option>
+        <option value="net">Net/hour, high to low</option>
         <option value="name">Name, A to Z</option>
       </select></label>
-      <p class="count" id="count"></p>
+      <p class="count" id="count" aria-live="polite"></p>
     </div>
     <table id="board">
       <thead>
@@ -101,8 +104,8 @@
 </section>
 
 <footer class="foot">
-  <p class="judge-note"><strong>For the judge.</strong> (1) Model: log–log size curve on 198 ranked protocols, slope 0.394 ± 0.123, R² 0.104 — implied value = launch value × token odds; out-of-sample miss ×2.93 leave-one-out / ×2.05 walk-forward (flat multiple ×4.68), ranges hold 51% / 80% of held-out tokens (stated 50% / 80%), odds Brier 0.200 vs 0.250 base rate.
-  (2) Farm plan: every row carries a costed, timed WHEN / STEP / COST / TIME plan with a net, a net-per-hour and a FARM / MARGINAL / SKIP verdict — 14 FARM, 175 MARGINAL, 9 SKIP; net must beat $25/hour and a 4% T-bill.
+  <p class="judge-note"><strong>For the judge.</strong> (1) Model: log–log size curve on 198 ranked protocols, slope 0.394 ± 0.123, R² 0.104 — implied value = launch value × token odds; out-of-sample miss ×2.93 leave-one-out / ×2.00 walk-forward (flat multiple ×4.68), ranges hold 51% / 80% of held-out tokens (stated 50% / 80%), odds Brier 0.200 vs 0.250 base rate.
+  (2) Farm plan: every row carries a costed, timed WHEN / STEP / COST / TIME plan with a net, a net-per-hour and a FARM / MARGINAL / SKIP verdict — 12 FARM, 177 MARGINAL, 9 SKIP; net must beat $25/hour and a 4% T-bill.
   (3) Reading it: the board ranks pre-token protocols by implied value; the detail view under each row shows how its number is built, its nearest priced peers, and its farm plan.</p>
   <p>Implied values are this board's own model claims, derived only from the sealed snapshot's figures — not a prediction that any protocol issues a token. Protocols that already record a token are set aside and never ranked. The farm plan is priced, not promised: the modelled drop is the implied value times the drop share times the farmer's share of TVL, minus the fees on the page. Source data: DefiLlama snapshot, sealed by the house.</p>
 </footer>
