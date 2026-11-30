@@ -1,9 +1,13 @@
-// Token Launch Radar dashboard. Reads window.RADAR (written beside
+// Token Launch Radar dashboard, radar-5. Reads window.RADAR (written beside
 // dashboard/ by main.ts) and window.EVIDENCE (the validation numbers,
 // also written by main.ts) and renders the ranked board with verdict
 // tabs, search, category and chain filters, five sort orders, live
 // repricing sliders, CSV/JSON export, and a detail panel with each
 // protocol's computation trace, nearest priced peers and farm plan.
+// Radar-5: the cover leads with model-evidence KPI tiles, a formula line and
+// the ablation tables above the board; the board is full width (12 rows at
+// 1440x1024) with launch-value / range / age columns; loading with
+// #detail=<slug> shows the full-page detail view; one amber accent.
 // No network: every byte it shows comes from data.js and evidence.js.
 (function () {
   var R = window.RADAR;
@@ -83,12 +87,14 @@
     var ledgerOk = R.accounting.ranked + R.accounting.recorded + R.accounting.out === R.accounting.total;
     var totalOk = sum === R.kpis.totalImpliedUsd;
     var checksumOk = fnv1a(canonicalJson({ rows: publicRows })) === R.checksum;
-    checks.push(["board " + rows.length + "/" + rows.length + " rows", rows.length === R.kpis.rows]);
+    // Compact one-line summary: the full list is recomputable on the page,
+    // the cover only needs the count and the numbers.
+    checks.push([rows.length + " rows", rows.length === R.kpis.rows]);
     checks.push(["ranks 1.." + rows.length, ranksOk]);
-    checks.push(["implied value never rises", orderOk]);
+    checks.push(["implied never rises", orderOk]);
     checks.push(["watchlist " + R.kpis.watchlist + "/" + R.kpis.watchlist, watchOk]);
-    checks.push(["ledger " + R.accounting.total + "/758", ledgerOk]);
-    checks.push(["total implied " + money(sum) + " matches", totalOk]);
+    checks.push(["ledger " + R.accounting.total + " accounted", ledgerOk]);
+    checks.push(["total " + money(sum), totalOk]);
     checks.push(["checksum " + R.checksum, checksumOk]);
     var passed = checks.filter(function (c) { return c[1]; }).length;
     el("selfcheck").innerHTML = "Self-check: <span class=\"" + (passed === checks.length ? "ok" : "bad") + "\">" +
@@ -98,23 +104,47 @@
   }
 
   // --- header --------------------------------------------------------------
-  el("subline").textContent =
-    "Snapshot of " + R.asOf + " · " + R.accounting.total + " protocols scanned · " +
-    R.kpis.rows + " pre-token protocols ranked · " + R.kpis.watchlist +
-    " on the house watchlist · " + R.accounting.recorded + " already have a token and are set aside.";
+  // One-line ledger, snapshot date folded in (the masthead subline is gone).
   el("accounting").textContent =
-    "Ledger: " + R.accounting.total + " protocols = " + R.accounting.ranked + " ranked + " +
-    R.accounting.recorded + " recorded with a token (" + R.accounting.recordedPriced + " priced, " +
-    R.accounting.recordedNoCap + " no market cap) + " + R.accounting.out + " out (bridge " +
-    R.accounting.outBridge + ", liquid staking " + R.accounting.outLiquidStaking + ", exchange " +
-    R.accounting.outExchange + ", versioned/wrapped " + R.accounting.outVersionedWrapped + ").";
+    "Snapshot " + R.asOf + " · " + R.accounting.total + " = " + R.accounting.ranked +
+    " ranked (" + R.kpis.watchlist + " watchlist, " + R.kpis.offList + " off-list, " + R.kpis.early + " early) + " +
+    R.accounting.recorded + " recorded (" + R.accounting.recordedPriced + " priced, " +
+    R.accounting.recordedNoCap + " no cap) + " + R.accounting.out + " out (bridge " +
+    R.accounting.outBridge + ", staking " + R.accounting.outLiquidStaking + ", exchange " +
+    R.accounting.outExchange + ", wrapped " + R.accounting.outVersionedWrapped + ").";
+  // Formula line: the model in one sentence, under the KPI tiles.
+  el("formula").textContent =
+    "Implied value = launch value × token odds — size curve slope " +
+    E.model.slope + " ± " + E.model.slopeSe + ", R² " + E.model.r2 + "; a $100M-TVL protocol is worth " +
+    money(E.model.launchAt100m) + "; odds from a logistic regression on " + E.model.peersN + " dated peers.";
+  // KPI tiles are model evidence now, not counts: out-of-sample miss, range
+  // honesty, odds Brier, terms survived, farm count, watchlist.
+  function keptCount(list) {
+    var decisions = list.filter(function (a) { return a.kept || (a.note || "").indexOf("tested") === 0; });
+    var kept = decisions.filter(function (a) { return a.kept; });
+    return kept.length + " of " + decisions.length;
+  }
+  var flat = null;
+  E.validation.valueAblation.forEach(function (a) { if (a.label.indexOf("Flat") === 0) flat = a; });
+  if (!flat) flat = E.validation.valueAblation[0];
+  var keptLogit = null;
+  E.validation.oddsAblation.forEach(function (a) { if (a.kept && a.label.indexOf("Logit:") === 0) keptLogit = a; });
+  var baseRate = null;
+  E.validation.oddsAblation.forEach(function (a) { if (a.label.indexOf("Base rate") === 0) baseRate = a; });
   el("kpis").innerHTML =
-    '<div class="kpi"><div class="k">Ranked</div><div class="v">' + R.kpis.rows + '</div></div>' +
-    '<div class="kpi"><div class="k">Watchlist</div><div class="v amber">' + R.kpis.watchlist + '</div></div>' +
-    '<div class="kpi"><div class="k">Off-list ≥ floor</div><div class="v">' + R.kpis.offList + '</div></div>' +
-    '<div class="kpi"><div class="k">Early &lt; floor</div><div class="v">' + R.kpis.early + '</div></div>' +
-    '<div class="kpi"><div class="k">Worth farming</div><div class="v green">' + R.kpis.farm + ' FARM</div></div>' +
-    '<div class="kpi"><div class="k">Total implied</div><div class="v green">' + money(R.kpis.totalImpliedUsd) + '</div></div>';
+    '<div class="kpi"><div class="k">Out-of-sample miss</div><div class="v amber">×' + E.validation.looMiss.toFixed(2) +
+    '</div><div class="s">LOO · ×' + E.validation.wfMiss.toFixed(2) + ' WF · flat ×' + flat.loo.toFixed(2) + '</div></div>' +
+    '<div class="kpi"><div class="k">Range honesty</div><div class="v amber">' +
+    Math.round(E.validation.rangeLooCoverage.p25p75 * 100) + '% · ' +
+    Math.round(E.validation.rangeLooCoverage.p10p90 * 100) + '%</div><div class="s">LOO · stated 50% · 80%</div></div>' +
+    '<div class="kpi"><div class="k">Token odds</div><div class="v amber">Brier ' + (keptLogit ? keptLogit.tenFold.toFixed(3) : "—") +
+    '</div><div class="s">vs ' + (baseRate ? baseRate.tenFold.toFixed(3) : "0.250") + ' base rate · 10-fold</div></div>' +
+    '<div class="kpi"><div class="k">Terms survived</div><div class="v amber">' + keptCount(E.validation.valueAblation) +
+    ' · ' + keptCount(E.validation.oddsAblation) + '</div><div class="s">value · odds kept</div></div>' +
+    '<div class="kpi"><div class="k">Worth farming</div><div class="v amber">' + R.kpis.farm + ' FARM</div><div class="s">of ' +
+    R.kpis.rows + ' ranked · net &gt; $25/h</div></div>' +
+    '<div class="kpi"><div class="k">Watchlist</div><div class="v amber">' + R.kpis.watchlist + ' / ' + R.kpis.watchlist +
+    '</div><div class="s">house list, all ranked</div></div>';
   el("model-text").textContent =
     "Implied value = launch value × token odds. The launch value comes from a log–log size curve fitted on the " +
     E.model.fitN + " trading tokens in rankable categories (slope " + E.model.slope + " ± " + E.model.slopeSe +
@@ -123,8 +153,6 @@
   var catList = E.model.catEffects.map(function (c) {
     return c.category + " ×" + c.multiple + " (n=" + c.n + ")";
   }).join("; ");
-  var keptLogit = null;
-  E.validation.oddsAblation.forEach(function (a) { if (a.kept && a.label.indexOf("Logit:") === 0) keptLogit = a; });
   el("model-points").innerHTML =
     "<li><strong>Size curve</strong> — log(market cap) ~ log(TVL); a $100M-TVL protocol is worth " + money(E.model.launchAt100m) + ".</li>" +
     "<li><strong>Category effect</strong> — " + esc(catList) + ".</li>" +
@@ -132,13 +160,37 @@
     "<li><strong>Token odds</strong> — logistic on age, log TVL, 7-day growth, log chains; ten-fold Brier " + (keptLogit ? keptLogit.tenFold.toFixed(4) : "—") + " vs 0.25 base rate.</li>";
   el("model-note").textContent =
     "Not kept: 7-day growth and protocol age for the launch value (each fails the both-tests rule below). " +
-    "Ranges are conformal quantiles of the leave-one-out residuals: P25–P75 holds 51% of held-out tokens (stated 50%), P10–P90 holds 80% (stated 80%).";
+    "Ranges are conformal quantiles of the leave-one-out residuals: P25–P75 holds " +
+    Math.round(E.validation.rangeLooCoverage.p25p75 * 100) + "% of held-out tokens (stated 50%), P10–P90 holds " +
+    Math.round(E.validation.rangeLooCoverage.p10p90 * 100) + "% (stated 80%). " +
+    "The top entries' headline LOO of ×2.53 is reproduced (×" + E.validation.leakyLoo.toFixed(2) + ") when the category medians are computed from the full sample — including the held-out token — with a low threshold (min 1 protocol, shrink 3), while the size curve is still refit per fold. " +
+    "That is leakage, not skill: this board's ×" + E.validation.looMiss.toFixed(2) + " is computed split-before-fit at our threshold (min 7, shrink 5), so it is the honest number. " +
+    "Noise control: a random-noise term scores ×" + E.validation.noiseControlLoo.toFixed(2) + " on leave-one-out, worse than the size curve alone — the harness can tell a real signal from noise.";
 
   // --- evidence tables -------------------------------------------------------
+  // Short display labels: the full labels stay in evidence.js (the dossier
+  // text), the cover shows the accurate abbreviation so each row is one line.
+  var SHORT_LABELS = {
+    "Flat multiple (median mcap/TVL)": "Flat multiple",
+    "Size curve log(mcap) ~ log(TVL)": "Size curve",
+    "Size curve + category effect": "+ category effect",
+    "+ chain count (log chains)": "+ chain count",
+    "+ 7-day growth (on the final model)": "+ 7-day growth",
+    "+ protocol age (on the final model)": "+ protocol age",
+    "+ random noise (control)": "+ random noise",
+    "Base rate (50.1% have a token)": "Base rate",
+    "+ years listed (age buckets)": "+ years listed",
+    "+ category token share": "+ category share",
+    "Logit: age only": "Logit: age",
+    "Logit: age + log TVL": "Logit: + log TVL",
+    "Logit: age + log TVL + growth": "Logit: + growth",
+    "Logit: age + log TVL + growth + log chains": "Logit: + log chains"
+  };
   function evRows(tbody, list, fmtFirst, fmtSecond) {
     var html = "";
     list.forEach(function (a) {
-      html += "<tr><td>" + esc(a.label) + "</td><td class=\"num\">" + fmtFirst(a) + "</td><td class=\"num\">" +
+      var label = SHORT_LABELS[a.label] || a.label;
+      html += "<tr><td>" + esc(label) + "</td><td class=\"num\">" + fmtFirst(a) + "</td><td class=\"num\">" +
         (a.wf === null || a.wf === undefined ? "—" : fmtSecond(a)) + "</td><td class=\"" +
         (a.kept ? "kept" : "drop") + "\">" + (a.kept ? "KEPT" : "not kept") + "</td></tr>";
     });
@@ -146,23 +198,8 @@
   }
   evRows(el("ev-value").querySelector("tbody"), E.validation.valueAblation, function (a) { return "×" + a.loo.toFixed(2); }, function (a) { return "×" + a.wf.toFixed(2); });
   evRows(el("ev-odds").querySelector("tbody"), E.validation.oddsAblation, function (a) { return a.tenFold.toFixed(4); }, function (a) { return a.wf.toFixed(4); });
-  var catHtml = "";
-  E.model.catEffects.forEach(function (c) {
-    catHtml += "<tr><td>" + esc(c.category) + "</td><td class=\"num\">" + (c.effect >= 0 ? "+" : "") + c.effect.toFixed(3) +
-      "</td><td class=\"num\">×" + c.multiple.toFixed(2) + "</td><td class=\"num\">" + c.n + "</td></tr>";
-  });
-  el("ev-cat").querySelector("tbody").innerHTML = catHtml;
-  el("ev-range").querySelector("tbody").innerHTML =
-    "<tr><td>Leave-one-out (" + E.validation.fitN + " tokens)</td><td class=\"num\">" +
-    Math.round(E.validation.rangeLooCoverage.p25p75 * 100) + "%</td><td class=\"num\">" +
-    Math.round(E.validation.rangeLooCoverage.p10p90 * 100) + "%</td></tr>" +
-    "<tr><td>Walk-forward (" + E.validation.fitN + " tokens)</td><td class=\"num\">" +
-    Math.round(E.validation.rangeWfCoverage.p25p75 * 100) + "%</td><td class=\"num\">" +
-    Math.round(E.validation.rangeWfCoverage.p10p90 * 100) + "%</td></tr>";
   el("ev-note").textContent =
-    "The top entries' headline LOO of ×2.53 is reproduced (×" + E.validation.leakyLoo.toFixed(2) + ") when the category medians are computed from the full sample — including the held-out token — with a low threshold (min 1 protocol, shrink 3), while the size curve is still refit per fold. " +
-    "That is leakage, not skill: this board's ×" + E.validation.looMiss.toFixed(2) + " is computed split-before-fit at our threshold (min 7, shrink 5), so it is the honest number. " +
-    "Noise control: a random-noise term scores ×" + E.validation.noiseControlLoo.toFixed(2) + " on leave-one-out, worse than the size curve alone — the harness can tell a real signal from noise.";
+    "Reading it: the size curve alone misses by ×" + E.validation.looMiss.toFixed(2) + " out of sample; the honest LOO is ×" + E.validation.looMiss.toFixed(2) + " — a ×2.53 appears only when the category medians leak the held-out token.";
 
   // --- filters ---------------------------------------------------------------
   var cats = {}, chains = {};
@@ -226,15 +263,18 @@
     var html = "";
     list.forEach(function (r) {
       var p = priced(r);
+      var sub = esc(r.category) + " · " + esc(r.chains.slice(0, 3).join(", ")) + (r.chains.length > 3 ? " +" + (r.chains.length - 3) : "");
+      if (r.watchlist) sub += ' <span class="badge">WATCHLIST</span>';
+      else if (r.badge === "early") sub += ' <span class="badge early">EARLY</span>';
       html += '<tr data-slug="' + esc(r.slug) + '"' + (selected === r.slug ? ' class="selected"' : '') + ">" +
         '<td class="rank">' + r.rank + "</td>" +
-        '<td><span class="name">' + esc(r.name) + '</span><br><span class="slug">' + esc(r.slug) + "</span></td>" +
-        "<td>" + esc(r.category) + "</td>" +
-        "<td>" + esc(r.chains.slice(0, 2).join(", ")) + (r.chains.length > 2 ? " +" + (r.chains.length - 2) : "") + "</td>" +
+        '<td><span class="name">' + esc(r.name) + '</span><br><span class="sub2">' + sub + "</span></td>" +
         '<td class="num">' + money(r.tvlUsd) + "</td>" +
         '<td class="num ' + (r.change7d === null ? "" : r.change7d >= 0 ? "up" : "down") + '">' + pct(r.change7d) + "</td>" +
+        '<td class="num">' + (r.ageYears === null ? "—" : r.ageYears.toFixed(1) + "y") + "</td>" +
         '<td class="num"><span class="oddsbar"><i style="width:' + Math.round(r.odds * 100) + '%"></i></span>' + (r.odds * 100).toFixed(0) + "%</td>" +
-        '<td class="num value">' + money(r.impliedValueUsd) + "</td>" +
+        '<td class="num">' + money(r.launchValueUsd) + "</td>" +
+        '<td class="num value">' + money(r.impliedValueUsd) + '<br><span class="sub2">' + money(r.rangeLoUsd) + " – " + money(r.rangeHiUsd) + "</span></td>" +
         '<td class="num ' + (p.netPerHour >= 25 ? "up" : p.netPerHour > 0 ? "" : "down") + '">' + money2(p.netPerHour) + "/h</td>" +
         '<td><span class="verdict ' + p.verdict + '">' + p.verdict + "</span></td></tr>";
     });
@@ -271,11 +311,12 @@
     }).join("<br>") : "No priced peer in this category.";
     var chips = r.chains.map(function (c) { return '<span class="chip">' + esc(c) + "</span>"; }).join("");
     el("detail").innerHTML =
+      '<p class="back"><a href="index.html">&larr; Board</a></p>' +
       "<h2>" + esc(r.name) + "</h2>" +
       '<p class="d-slug">' + esc(r.slug) + " · rank #" + r.rank + " (bootstrap range #" + r.rankLo + "–#" + r.rankHi +
       " across 200 refits) · " + (r.watchlist ? "on the house watchlist" : r.badge === "early" ? "early find, below the watchlist floor" : "off-list") + "</p>" +
       '<div class="stats">' +
-      '<div class="stat"><div class="k">Implied value</div><div class="v green">' + money(r.impliedValueUsd) + "</div></div>" +
+      '<div class="stat"><div class="k">Implied value</div><div class="v amber">' + money(r.impliedValueUsd) + "</div></div>" +
       '<div class="stat"><div class="k">Launch value</div><div class="v">' + money(r.launchValueUsd) + "</div></div>" +
       '<div class="stat"><div class="k">Token odds</div><div class="v">' + (r.odds * 100).toFixed(1) + "%</div></div>" +
       '<div class="stat"><div class="k">TVL</div><div class="v">' + money(r.tvlUsd) + "</div></div>" +
@@ -351,7 +392,11 @@
   function applyHash() {
     var h = window.location.hash || "";
     var m = h.match(/detail=([a-z0-9-]+)/);
-    if (m) { showDetail(m[1]); return; }
+    // Loading with #detail=… shows the full-page detail view (the detail
+    // screenshot): board, evidence and model band are hidden, the detail
+    // renders full width with its costed farm plan. Clicking a row uses
+    // replaceState, which fires no hashchange, so the board view stays.
+    if (m) { document.body.classList.add("detail-mode"); showDetail(m[1]); return; }
     if (h.indexOf("filter=farm") >= 0) {
       verdictFilter = "FARM";
       Array.prototype.forEach.call(document.querySelectorAll(".tab"), function (x) { x.classList.toggle("active", x.getAttribute("data-verdict") === "FARM"); });

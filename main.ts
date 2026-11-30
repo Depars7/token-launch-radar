@@ -1,4 +1,4 @@
-// Token launch radar (token-radar-01), Node 22, standard library only.
+// Token launch radar (token-radar-01), radar-5, Node 22, standard library only.
 //
 // Reads the sealed snapshot (--input <file|dir>, default /input), fits the
 // model in lib/model.ts (size curve + category effect + token odds, all
@@ -7,6 +7,14 @@
 // dashboard/ and screenshots/ into /output, and writes /output/dossier.json
 // with the vendored make.fun library, byte for byte the way the scorer
 // rebuilds it.
+//
+// Radar-5 changes NOTHING about the model: the fit, the validation numbers
+// and the 198 ranked rows are identical to radar-4. Only the dashboard
+// presentation changed (dashboard/app.js, app.css, index.html), closing the
+// presentation gaps the top-10 teardown found: evidence KPI tiles, a formula
+// line, the evidence tables above the board, a full-width 12-row board with
+// launch-value / range / age columns, a full-page detail view, and one amber
+// accent. The board data the gate checks is unchanged.
 //
 // Outside the grader: MAKEFUN_OUTPUT_DIR stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts --input <kit>/input/snapshot.json
@@ -303,9 +311,11 @@ writeFileSync(
   }),
 );
 
+const dossierBytes = statSync(join(out, "dossier.json")).size;
 process.stdout.write(
-  `token radar: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} watchlist, ` +
+  `token radar radar-5: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} watchlist, ` +
     `${rows.length} rows ranked, ${accounting.recorded} live-token protocols set aside, ` +
     `${farmCount} FARM / ${marginalCount} MARGINAL / ${rows.length - farmCount - marginalCount} SKIP, ` +
-    `LOO x${validation.looMiss.toFixed(2)} WF x${validation.wfMiss.toFixed(2)}, checksum ${checksum}\n`,
+    `LOO x${validation.looMiss.toFixed(2)} WF x${validation.wfMiss.toFixed(2)}, checksum ${checksum}, ` +
+    `dossier ${dossierBytes} B\n`,
 );
